@@ -22,9 +22,21 @@ PlasmoidItem {
 
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
-            text: root.russian ? "Аудиовыход и Direct Mode" : qsTr("Output and Direct Mode")
-            icon.name: "configure"
-            onTriggered: root.expanded = true
+            text: root.russian ? "Наушники" : qsTr("Headphones")
+            icon.name: "audio-headphones-symbolic"
+            enabled: root.connected && !root.busy && root.output !== "headphones"
+            onTriggered: root.run("headphones")
+        },
+        PlasmaCore.Action {
+            text: root.russian ? "Колонки" : qsTr("Speakers")
+            icon.name: "audio-speakers-symbolic"
+            enabled: root.connected && !root.busy && root.output !== "speakers"
+            onTriggered: root.run("speakers")
+        },
+        PlasmaCore.Action {
+            text: root.russian ? "Переключить Direct Mode" : qsTr("Toggle Direct Mode")
+            enabled: root.connected && !root.busy
+            onTriggered: root.run("direct toggle")
         }
     ]
 

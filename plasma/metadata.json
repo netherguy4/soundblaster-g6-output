@@ -4,7 +4,7 @@
         "Name": "G6 Output",
         "Description": "Control Sound BlasterX G6 output and Direct Mode",
         "Icon": "audio-headphones",
-        "Version": "0.3.0",
+        "Version": "0.3.1",
         "License": "MIT",
         "Category": "System Information",
         "Name[ru]": "Выход G6",

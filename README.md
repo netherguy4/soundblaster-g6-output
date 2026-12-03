@@ -26,8 +26,8 @@ kpackagetool6 --type Plasma/Applet --install plasma
 ```
 
 Add **G6 Output** to a panel. Click it to switch between headphones and
-speakers. The right-click menu opens **Output and Direct Mode** for explicit
-controls. For upgrades, use `--upgrade` and log in again to load the new widget.
+speakers. Right-click to select an output or toggle Direct Mode. For upgrades,
+use `--upgrade` and log in again to load the new widget.
 
 ## Что входит в MVP
 
