@@ -54,6 +54,7 @@ jobs:
         run: |
           bash -n install.sh uninstall.sh scripts/package.sh
           python3 -m json.tool extension/metadata.json >/dev/null
+          python3 -m json.tool plasma/metadata.json >/dev/null
           node --check extension/extension.js
 
       - name: Create release bundle

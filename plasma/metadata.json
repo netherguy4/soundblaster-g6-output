@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Id": "io.github.netherguy4.G6Output",
+        "Name": "G6 Output",
+        "Description": "Control Sound BlasterX G6 output and Direct Mode",
+        "Icon": "audio-headphones",
+        "Version": "0.3.0",
+        "License": "MIT",
+        "Category": "System Information",
+        "Name[ru]": "Выход G6",
+        "Description[ru]": "Аудиовыход и Direct Mode Sound BlasterX G6"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

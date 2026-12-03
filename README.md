@@ -16,6 +16,19 @@ Sound BlasterX G6 между **наушниками** и **динамиками*
 
 COSMIC 1.8 panel frontend: [cosmic/README.md](cosmic/README.md). It reuses the installed CLI and udev rule; left-click toggles the output and right-click opens explicit choices.
 
+### KDE Plasma 6 widget
+
+With `g6-output` on your `PATH` and the udev rule installed, run this from the
+extracted release bundle:
+
+```sh
+kpackagetool6 --type Plasma/Applet --install plasma
+```
+
+Add **G6 Output** to a panel. Click it to switch between headphones and
+speakers. The right-click menu opens **Output and Direct Mode** for explicit
+controls. For upgrades, use `--upgrade` and log in again to load the new widget.
+
 ## Что входит в MVP
 
 - значок Sound Blaster G6 в верхней панели GNOME;

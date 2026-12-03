@@ -32,10 +32,11 @@ case "${VERSION}" in
 esac
 
 rm -rf "${ROOT_DIR}/dist"
-mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/extension" "${STAGE_DIR}/packaging" "${STAGE_DIR}/docs/handoff"
+mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/extension" "${STAGE_DIR}/plasma" "${STAGE_DIR}/packaging" "${STAGE_DIR}/docs/handoff"
 
 install -m 0755 "${BINARY}" "${STAGE_DIR}/bin/g6-output"
 cp -a "${ROOT_DIR}/extension/." "${STAGE_DIR}/extension/"
+cp -a "${ROOT_DIR}/plasma/." "${STAGE_DIR}/plasma/"
 cp -a "${ROOT_DIR}/packaging/." "${STAGE_DIR}/packaging/"
 install -m 0755 "${ROOT_DIR}/install.sh" "${STAGE_DIR}/install.sh"
 install -m 0755 "${ROOT_DIR}/uninstall.sh" "${STAGE_DIR}/uninstall.sh"
