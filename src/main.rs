@@ -1,4 +1,7 @@
+mod report;
+
 use hidapi::{DeviceInfo, HidApi, HidDevice};
+use report::Report;
 use std::env;
 use std::error::Error;
 use std::fmt;
@@ -220,7 +223,15 @@ fn run(arguments: Vec<String>) -> Result<(), AppError> {
             set_direct(on)?;
             println!("{}", on_off(on));
         }
-        "status" => println!("{}", status_line()),
+        "status" => match arguments.get(1).map(String::as_str) {
+            None => println!("{}", status_line()),
+            Some("--json") => println!("{}", status_report().to_json()),
+            Some(other) => {
+                return Err(AppError::Usage(format!(
+                    "unknown status option '{other}'; expected '--json'"
+                )))
+            }
+        },
         "doctor" => doctor()?,
         "--version" | "-V" | "version" => println!("g6-output {}", env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "help" => print_help(),
@@ -244,14 +255,13 @@ fn print_help() {
            g6-output speakers\n\
            g6-output toggle\n\
            g6-output direct [on|off|toggle]\n\
-           g6-output status\n\
+           g6-output status [--json]\n\
            g6-output doctor\n",
         version = env!("CARGO_PKG_VERSION")
     );
 }
 
-/// `status` never fails: the GNOME indicator polls it at startup and only needs
-/// a word it can map. The device is authoritative, the cache is a fallback for
+/// `status` never fails: scripts poll it and only need a word they can map. The device is authoritative, the cache is a fallback for
 /// when it is unplugged.
 fn status_line() -> &'static str {
     match query_output() {
@@ -259,6 +269,29 @@ fn status_line() -> &'static str {
         Err(AppError::DeviceNotFound) => "disconnected",
         Err(_) => load_cached_output().map_or("unknown", Output::as_str),
     }
+}
+
+fn status_report() -> Report {
+    match read_state() {
+        Ok((output, direct)) => Report {
+            connected: true,
+            output: Some(output.as_str()),
+            direct,
+            error: None,
+        },
+        Err(AppError::DeviceNotFound) => Report::default(),
+        Err(error) => Report {
+            connected: true,
+            error: Some(error.to_string()),
+            ..Report::default()
+        },
+    }
+}
+
+fn read_state() -> Result<(Output, Option<bool>), AppError> {
+    let device = open_control_interface()?;
+    let output = query_output_on(&device)?;
+    Ok((output, query_direct_on(&device).ok()))
 }
 
 fn open_control_interface() -> Result<HidDevice, AppError> {
@@ -290,10 +323,13 @@ fn set_output(output: Output) -> Result<(), AppError> {
     Ok(())
 }
 
+fn query_output_on(device: &HidDevice) -> Result<Output, AppError> {
+    write_packet(device, &output_packet(SELECTOR_READ, 0x00))?;
+    read_output_reply(device)
+}
+
 fn query_output() -> Result<Output, AppError> {
-    let device = open_control_interface()?;
-    write_packet(&device, &output_packet(SELECTOR_READ, 0x00))?;
-    read_output_reply(&device)
+    query_output_on(&open_control_interface()?)
 }
 
 const fn on_off(on: bool) -> &'static str {
@@ -447,8 +483,7 @@ fn doctor() -> Result<(), AppError> {
 
     println!("  access:    OK");
 
-    write_packet(&device, &output_packet(SELECTOR_READ, 0x00))?;
-    match read_output_reply(&device) {
+    match query_output_on(&device) {
         Ok(output) => println!("  device:    {}", output.as_str()),
         Err(error) => println!("  device:    query failed ({error})"),
     }

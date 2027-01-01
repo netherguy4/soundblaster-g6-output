@@ -31,13 +31,18 @@ cargo build --release
 
 Установщик:
 
-1. копирует CLI в `~/.local/bin/g6-output`;
-2. копирует extension в
-   `~/.local/share/gnome-shell/extensions/soundblaster-g6-output@netherg.io/`;
-3. через root ставит udev-rule;
-4. reload rules и пытается включить extension.
+1. через root ставит udev-rule, если его нет или он изменился;
+2. копирует CLI в `~/.local/bin/g6-output` и `uninstall.sh` в
+   `~/.local/share/g6-output/`;
+3. ставит виджет для среды из `XDG_CURRENT_DESKTOP` или из `--widget`;
+4. обновляет остальные виджеты, которые уже установлены.
 
-После установки необходимо переподключить G6. Иногда GNOME требует logout/login.
+Установленные виджеты определяются по их файлам, отдельного списка нет: так
+обновление работает и после установки версией до 0.4.0. Виджет KDE ставит
+`kpackagetool6`; он отказывается обновлять пакет на ту же версию, поэтому при
+отказе файлы копируются напрямую.
+
+После установки необходимо переподключить G6. Иногда среда требует logout/login.
 
 ## Установка из release tarball
 
@@ -47,22 +52,18 @@ cd soundblaster-g6-output-<version>-x86_64
 ./install.sh
 ```
 
-Release tarball должен уже содержать `bin/g6-output`, поэтому Rust на машине
+Release tarball должен уже содержать `bin/g6-output` и
+`cosmic/bin/g6-output-cosmic`, поэтому Rust на машине
 пользователя не нужен.
 
 ## Удаление
 
-Запускать `uninstall.sh` из репозитория или сохранённой распакованной папки
-релиза:
-
 ```bash
-./uninstall.sh
+~/.local/share/g6-output/uninstall.sh                # всё
+~/.local/share/g6-output/uninstall.sh --widget kde   # один виджет
 ```
 
-Текущее ограничение: uninstall script не устанавливается в постоянное место.
-Пользователю нужно сохранить release directory либо скачать ту же версию снова.
-В будущем можно добавить `g6-output uninstall` или скопировать script в data dir,
-но это не обязательно до первого тестового релиза.
+Тот же скрипт лежит в репозитории и в папке релиза.
 
 ## Диагностика
 
@@ -114,7 +115,7 @@ cat "${XDG_STATE_HOME:-$HOME/.local/state}/g6-output/output"
 - выполнить enable;
 - сделать logout/login;
 - проверить соответствие текущей версии GNOME `metadata.json`;
-- проверить наличие бинарника в жёстко заданном пути `~/.local/bin/g6-output`.
+- проверить наличие бинарника в `~/.local/bin/g6-output` или в `PATH`.
 
 ### UI показывает неправильный output
 
@@ -145,15 +146,16 @@ Workflow запускается на push в `main`, pull request, вручну�
 Рекомендованный выпуск:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 Ожидаемые артефакты:
 
 ```text
-soundblaster-g6-output-0.1.0-x86_64.tar.gz
+soundblaster-g6-output-0.4.0-x86_64.tar.gz
 soundblaster-g6-output@netherg.io.zip
+io.github.netherguy4.G6Output.plasmoid
 SHA256SUMS
 ```
 
