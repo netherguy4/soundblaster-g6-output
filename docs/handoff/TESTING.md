@@ -119,26 +119,31 @@ gnome-extensions info soundblaster-g6-output@netherg.io
 
 ### 5. End-to-end установка из release
 
-На чистом пользовательском профиле или тестовой машине:
+`tests/install.test.sh` проверяет скрипты в изолированном `HOME` с заглушками.
+В живом сеансе каждой среды (GNOME, KDE Plasma 6, COSMIC) с подключённым G6:
 
-```bash
-tar -xzf soundblaster-g6-output-0.1.0-test-x86_64.tar.gz
-cd soundblaster-g6-output-0.1.0-test-x86_64
-./install.sh
-g6-output doctor
-```
+1. Установить предыдущий релиз, затем запустить новый `./install.sh`. Команда и
+   виджет обновились, `g6-output --version` печатает новую версию.
+2. Запустить `./install.sh` ещё раз. Пароль не спрашивается, ошибок нет.
+3. Виджет показывает тот же выход, что `g6-output doctor`.
+4. Левый клик переключает выход, правый открывает меню с выходами и Direct Mode.
+5. Переключить Direct Mode в обе стороны. Виджет не пропадает и показывает новое
+   состояние.
+6. Отключить и подключить G6. Виджет показывает отключение и возвращается.
+7. Выполнить `~/.local/share/g6-output/uninstall.sh --widget NAME`. Виджет
+   пропал, `g6-output status` работает.
+8. Поставить виджет снова и удалить всё через `uninstall.sh` без параметров.
 
-После проверки выполнить:
-
-```bash
-./uninstall.sh
-```
-
-Убедиться, что отсутствуют:
+После полного удаления не должно остаться:
 
 ```text
 ~/.local/bin/g6-output
+~/.local/bin/g6-output-cosmic
+~/.local/share/g6-output/
 ~/.local/share/gnome-shell/extensions/soundblaster-g6-output@netherg.io/
+~/.local/share/plasma/plasmoids/io.github.netherguy4.G6Output/
+~/.local/share/applications/io.github.netherguy4.G6Output.desktop
+~/.local/share/icons/hicolor/scalable/apps/io.github.netherguy4.G6Output.svg
 ${XDG_STATE_HOME:-~/.local/state}/g6-output/
 /etc/udev/rules.d/70-soundblaster-g6-output.rules
 ```

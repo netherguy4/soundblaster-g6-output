@@ -1,12 +1,13 @@
-# Sound Blaster G6 Output for GNOME
+# Sound Blaster G6 Output for Linux
 
-Минимальный GNOME-виджет для переключения физического выхода Creative
-Sound BlasterX G6 между **наушниками** и **динамиками**.
+Переключение физического выхода Creative Sound BlasterX G6 между **наушниками**
+и **динамиками** и управление Direct Mode: из терминала и с панели GNOME,
+KDE Plasma 6 или COSMIC.
 
-- управление устройством написано на Rust;
-- GNOME Shell UI — тонкое расширение на GJS;
+- основа (команда `g6-output` на Rust и правило udev) ставится всегда;
+- виджет ставится только для вашей среды, обновляется и удаляется отдельно;
 - фонового демона нет;
-- установка и удаление выполняются одним скриптом;
+- установка в домашний каталог, root нужен только для правила udev;
 - релизы собираются GitHub Actions при создании тега `v*`.
 
 > Проект экспериментальный. USB-протокол G6 не документирован Creative и был
@@ -14,33 +15,14 @@ Sound BlasterX G6 между **наушниками** и **динамиками*
 
 Документация для передачи проекта разработчику или AI-агенту: [HANDOFF.md](HANDOFF.md).
 
-COSMIC 1.8 panel frontend: [cosmic/README.md](cosmic/README.md). It reuses the installed CLI and udev rule; left-click toggles the output and right-click opens explicit choices.
+## Виджеты
 
-### KDE Plasma 6 widget
+Есть для GNOME Shell 48–50, KDE Plasma 6 и COSMIC 1.8. Левый клик переключает
+выход, правый открывает меню с выбором выхода и Direct Mode.
 
-With `g6-output` on your `PATH` and the udev rule installed, run this from the
-extracted release bundle:
-
-```sh
-kpackagetool6 --type Plasma/Applet --install plasma
-```
-
-Add **G6 Output** to a panel. Click it to switch between headphones and
-speakers. Right-click to select an output or toggle Direct Mode. For upgrades,
-use `--upgrade` and log in again to load the new widget.
-
-## Что входит в MVP
-
-- значок Sound Blaster G6 в верхней панели GNOME;
-- левый клик переключает выход, правый открывает меню `Headphones` / `Speakers`;
-- значок скрывается, когда устройство отключено, и возвращается при подключении;
-- реакция на подключение/отключение по событиям udev, без опроса;
-- нативный Rust CLI `g6-output`;
-- чтение фактического выхода из устройства и подтверждение записи по ACK;
-- команда диагностики доступа к HID;
-- безопасное udev-правило с `TAG+="uaccess"`;
-- установка в домашний каталог, совместимая с Bluefin;
-- готовая сборка и публикация GitHub Release.
+Виджет GNOME скрывается, когда G6 отключён, и узнаёт о подключении из событий
+udev. Виджеты KDE и COSMIC опрашивают устройство раз в пять секунд.
+GNOME 48 и 49 заявлены по совместимости API и не тестировались.
 
 Поддерживаемое устройство:
 
@@ -50,10 +32,7 @@ Product ID: 3256
 Interface:  4
 ```
 
-Расширение заявляет GNOME Shell 48–50. Фактически проверено на GNOME Shell
-50.3 (Bluefin 44); 48 и 49 заявлены по совместимости API и не тестировались.
-
-## Установка готового релиза
+## Установка
 
 Скачайте `soundblaster-g6-output-<version>-x86_64.tar.gz` из GitHub Releases:
 
@@ -63,19 +42,41 @@ cd soundblaster-g6-output-*
 ./install.sh
 ```
 
-Скрипт:
-
-1. копирует бинарник в `~/.local/bin/g6-output`;
-2. копирует расширение GNOME в `~/.local/share/gnome-shell/extensions/`;
-3. через `sudo` устанавливает только udev-правило в `/etc/udev/rules.d/`;
-4. пытается включить расширение.
-
-После установки переподключите G6. Если значок не появился, выйдите из сеанса
-и войдите снова, затем выполните:
+Скрипт определяет среду по `XDG_CURRENT_DESKTOP` и ставит подходящий виджет.
+Выбрать его можно и вручную:
 
 ```bash
-gnome-extensions enable soundblaster-g6-output@netherg.io
+./install.sh --widget kde       # gnome, kde или cosmic; можно повторить
+./install.sh --widget none      # только команда и правило udev
 ```
+
+После первой установки переподключите G6. Дальше зависит от среды:
+
+- **GNOME:** выйдите из сеанса и войдите снова. Если значка нет, выполните
+  `gnome-extensions enable soundblaster-g6-output@netherg.io`.
+- **KDE:** добавьте виджет **G6 Output** на панель.
+- **COSMIC:** добавьте **Sound Blaster G6 Output** в настройках панели.
+
+Что куда ставится:
+
+| Что | Куда |
+|---|---|
+| Команда | `~/.local/bin/g6-output` |
+| Правило udev | `/etc/udev/rules.d/70-soundblaster-g6-output.rules` |
+| Скрипт удаления | `~/.local/share/g6-output/uninstall.sh` |
+| Виджет GNOME | `~/.local/share/gnome-shell/extensions/soundblaster-g6-output@netherg.io/` |
+| Виджет KDE | `~/.local/share/plasma/plasmoids/io.github.netherguy4.G6Output/` |
+| Виджет COSMIC | `~/.local/bin/g6-output-cosmic`, ярлык и иконка в `~/.local/share` |
+
+## Обновление
+
+Распакуйте новый релиз и снова запустите `./install.sh`. Он обновит команду и
+все виджеты, которые уже стоят. Пароль нужен, только если изменилось правило
+udev. Чтобы загрузилась новая версия виджета, выйдите из сеанса и войдите снова;
+в KDE достаточно `systemctl --user restart plasma-plasmashell`.
+
+Версии до 0.4.0 ставили расширение GNOME в любой среде. Если оно лишнее,
+удалите его: `~/.local/share/g6-output/uninstall.sh --widget gnome`.
 
 ## Установка из исходников
 
@@ -84,11 +85,18 @@ gnome-extensions enable soundblaster-g6-output@netherg.io
 заголовки libudev не требуются:
 
 ```bash
-cargo build --release
+cargo build --locked --release
 ./install.sh
 ```
 
-Это сделано специально ради immutable-дистрибутивов: на Bluefin сборка идёт
+Апплет COSMIC собирается отдельно, ему нужен `libxkbcommon` с заголовками:
+
+```bash
+(cd cosmic && cargo build --locked --release)
+./install.sh --widget cosmic
+```
+
+Чистый бэкенд выбран специально ради immutable-дистрибутивов: на Bluefin сборка идёт
 прямо на хосте, без toolbox и без наслаивания пакетов.
 
 ## Использование CLI
@@ -98,7 +106,7 @@ g6-output set headphones
 g6-output set speakers
 g6-output toggle
 g6-output direct [on|off|toggle]
-g6-output status
+g6-output status [--json]
 g6-output doctor
 ```
 
@@ -106,6 +114,16 @@ g6-output doctor
 `disconnected` либо `unknown`, поэтому переключение сторонней программой
 отражается корректно. Локальный файл состояния остаётся только резервом на
 случай отсоединённого устройства.
+
+`status --json` печатает состояние для виджетов и скриптов и никогда не берёт
+его из кеша:
+
+```json
+{"api":1,"version":"0.4.0","connected":true,"output":"headphones","direct":false,"error":null}
+```
+
+`api` меняется только при несовместимой правке формата. Если виджет и команда
+из разных релизов не понимают друг друга, виджет просит запустить `install.sh`.
 
 `toggle` тоже читает фактический выход, а не угадывает его — это же делает левый
 клик по значку.
@@ -119,14 +137,14 @@ g6-output doctor
 
 ## Удаление
 
-Из распакованной папки релиза или репозитория:
-
 ```bash
-./uninstall.sh
+~/.local/share/g6-output/uninstall.sh --widget kde   # только один виджет
+~/.local/share/g6-output/uninstall.sh                # всё
 ```
 
-Скрипт отключает и удаляет расширение, CLI, локальное состояние и udev-правило.
-После удаления иногда требуется повторный вход в GNOME.
+Тот же `uninstall.sh` лежит в папке релиза. Полное удаление убирает все виджеты,
+команду, локальное состояние и правило udev. После него иногда требуется
+повторный вход в сеанс.
 
 ## Создание релиза
 
@@ -138,21 +156,27 @@ Workflow находится в `.github/workflows/release.yml`.
 - `cargo clippy`;
 - `cargo test`;
 - release build;
+- проверка, тесты и сборка апплета COSMIC;
 - проверка Bash, JSON и синтаксиса расширения;
+- тесты разбора `status --json`, установки и удаления;
 - загрузка готового архива как Actions Artifact.
 
 Публикация релиза:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
+
+Версия в `Cargo.toml`, `cosmic/Cargo.toml`, `extension/metadata.json` и
+`plasma/metadata.json` должна совпадать с тегом, иначе сборка остановится.
 
 GitHub Actions создаст Release и приложит:
 
 ```text
-soundblaster-g6-output-0.1.0-x86_64.tar.gz
+soundblaster-g6-output-0.4.0-x86_64.tar.gz
 soundblaster-g6-output@netherg.io.zip
+io.github.netherguy4.G6Output.plasmoid
 SHA256SUMS
 ```
 
@@ -160,18 +184,19 @@ SHA256SUMS
 
 ```text
 src/main.rs                         Rust CLI и HID-команда
-extension/extension.js              GNOME Shell индикатор
-extension/metadata.json             метаданные GNOME 48–50
+src/report.rs                       формат status --json
+extension/                          виджет GNOME Shell
+plasma/                             виджет KDE Plasma 6
+cosmic/                             апплет COSMIC
 packaging/*.rules                   udev-доступ к hidraw
 install.sh / uninstall.sh           установка и удаление
 scripts/package.sh                  упаковка релиза
+tests/                              тесты виджетов и установки
 .github/workflows/release.yml       CI и GitHub Release
 ```
 
-## Ограничения MVP
+## Ограничения
 
 - поддерживается только Sound BlasterX G6 с PID `3256`;
-- только переключение наушники/динамики;
-- нет SBX, EQ, Direct Mode и других настроек;
-- нет hot-plug: состояние обновляется при открытии меню, а не по событию;
-- проверено на одной конфигурации (Bluefin 44, GNOME 50.3, x86_64).
+- нет SBX, эквалайзера и других настроек;
+- готовые сборки только для x86_64.

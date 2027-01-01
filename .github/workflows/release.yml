@@ -23,12 +23,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # hidapi uses its pure-Rust linux-native-basic-udev backend, so no libudev
-      # or C toolchain is needed; zip is only for the extension archive.
-      - name: Install packaging dependencies
+      # hidapi uses its pure-Rust linux-native-basic-udev backend, so the CLI
+      # needs no libudev or C toolchain; zip is only for the widget archives.
+      - name: Install build and packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes zip
+          sudo apt-get install --yes zip shellcheck gjs libxkbcommon-dev
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -37,6 +37,10 @@ jobs:
 
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            cosmic
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -50,12 +54,29 @@ jobs:
       - name: Build release binary
         run: cargo build --locked --release
 
+      - name: Check and build the COSMIC applet
+        working-directory: cosmic
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --release --all-targets -- -D warnings
+          cargo test --locked --release
+          cargo build --locked --release
+
       - name: Validate package files
         run: |
-          bash -n install.sh uninstall.sh scripts/package.sh
+          shellcheck --severity=warning install.sh uninstall.sh scripts/package.sh tests/install.test.sh
           python3 -m json.tool extension/metadata.json >/dev/null
           python3 -m json.tool plasma/metadata.json >/dev/null
-          node --check extension/extension.js
+          node --check --input-type=module < extension/extension.js
+          cmp extension/status.js plasma/contents/code/status.mjs
+
+      - name: Test the widgets' status parser
+        run: |
+          node --test tests/*.test.mjs
+          gjs -m tests/status.gjs.js
+
+      - name: Test install and uninstall
+        run: ./tests/install.test.sh
 
       - name: Create release bundle
         env:
@@ -73,6 +94,7 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.plasmoid
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -100,4 +122,5 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.plasmoid
             dist/SHA256SUMS
