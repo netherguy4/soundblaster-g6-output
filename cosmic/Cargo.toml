@@ -1,11 +1,12 @@
 [package]
 name = "g6-output-cosmic"
-version = "0.2.0"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 
 [dependencies]
 libcosmic = { git = "https://github.com/pop-os/libcosmic", default-features = false, features = ["applet", "dbus-config", "a11y"] }
+serde_json = "1"
 tokio = { version = "1", features = ["process", "time"] }
 
 [profile.release]

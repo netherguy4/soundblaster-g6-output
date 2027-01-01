@@ -10,6 +10,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {parseStatus} from './status.js';
+
 const OUTPUTS = {
     headphones: {
         label: 'Headphones',
@@ -45,6 +47,8 @@ class G6Indicator extends PanelMenu.Button {
         this._refreshTimer = 0;
         this._busy = false;
         this._output = null;
+        this._direct = null;
+        this._outdatedReported = false;
         this._usingGestures = false;
 
         this._setupClickHandling();
@@ -61,6 +65,14 @@ class G6Indicator extends PanelMenu.Button {
         this.menu.addMenuItem(this._headphonesItem);
         this.menu.addMenuItem(this._speakersItem);
 
+        this._directItem = new PopupMenu.PopupSwitchMenuItem('Direct Mode', false);
+        this._directItem.connect('toggled', (item, state) => {
+            if (state !== (this._direct === true))
+                this._setDirect(state);
+        });
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this.menu.addMenuItem(this._directItem);
+
         // Hidden until the device is known to be present, so the panel stays
         // clean when the G6 is unplugged.
         this._setVisible(false);
@@ -68,7 +80,7 @@ class G6Indicator extends PanelMenu.Button {
         // Opening the menu re-reads the device, so a switch made by other
         // software shows up without waiting for a uevent.
         this._openStateId = this.menu.connect('open-state-changed', (menu, isOpen) => {
-            if (isOpen && !this._busy)
+            if (isOpen)
                 this._refreshFromDevice();
         });
 
@@ -86,8 +98,7 @@ class G6Indicator extends PanelMenu.Button {
         return item;
     }
 
-    // Left click switches straight away; the menu, which only offers the two
-    // explicit choices, moves to the right button.
+    // Left click switches straight away; the menu moves to the right button.
     //
     // GNOME 50 routes panel clicks through Clutter.ClickGesture. vfunc_event
     // still runs for events reaching the actor, but the gesture claims the
@@ -174,10 +185,21 @@ class G6Indicator extends PanelMenu.Button {
     }
 
     _refreshFromDevice(retries = 0) {
-        this._run(['status'], (stdout) => {
-            const status = stdout.trim();
+        if (this._busy)
+            return;
 
-            if (status === 'disconnected' && retries > 0) {
+        this._run(['status', '--json'], (stdout) => {
+            if (this._busy)
+                return;
+
+            const status = parseStatus(stdout);
+
+            if (status.outdated) {
+                this._reportOutdated();
+                return;
+            }
+
+            if (!status.connected && retries > 0) {
                 this._scheduleRefresh(retries - 1, UEVENT_RETRY_MS);
                 return;
             }
@@ -186,39 +208,47 @@ class G6Indicator extends PanelMenu.Button {
         }, false);
     }
 
+    _reportOutdated() {
+        this._setVisible(false);
+
+        if (this._outdatedReported)
+            return;
+
+        this._outdatedReported = true;
+        Main.notifyError(
+            'Sound Blaster G6',
+            'The extension and g6-output versions do not match. Run install.sh again.'
+        );
+    }
+
     // `toggle` reads the device before switching, so it never acts on a stale
     // guess even if something else changed the output.
     _toggleOutput() {
-        if (this._busy)
-            return;
-
         // Keep the two interactions from overlapping mid-animation.
         this.menu.close();
-
-        this._busy = true;
-
-        this._run(['toggle'], (stdout) => {
-            this._applyStatus(stdout.trim());
-            this._busy = false;
-        }, true, () => {
-            this._busy = false;
-            this._refreshFromDevice();
-        });
+        this._switch(['toggle']);
     }
 
     _setOutput(output) {
+        this._switch(['set', output]);
+    }
+
+    _setDirect(direct) {
+        this._switch(['direct', direct ? 'on' : 'off']);
+    }
+
+    _switch(args) {
         if (this._busy)
             return;
 
         this._busy = true;
+        this._directItem.setSensitive(false);
 
-        this._run(['set', output], () => {
-            this._applyStatus(output);
+        const finish = () => {
             this._busy = false;
-        }, true, () => {
-            this._busy = false;
-            this._refreshFromDevice();
-        });
+            this._refreshFromDevice(CONNECT_RETRIES);
+        };
+        this._run(args, finish, true, finish);
     }
 
     _run(args, onSuccess, showError, onFailure = null) {
@@ -260,20 +290,17 @@ class G6Indicator extends PanelMenu.Button {
         });
     }
 
-    // `status` reports `headphones`, `speakers`, `disconnected` or `unknown`.
     // Success is conveyed by the panel icon alone; only failures interrupt.
     _applyStatus(status) {
-        if (status === 'disconnected') {
-            this._output = null;
-            this._icon.icon_name = FALLBACK_ICON;
-            this.menu.close();
-            this._setVisible(false);
-            return;
-        }
-
-        this._setVisible(true);
-        this._output = Object.hasOwn(OUTPUTS, status) ? status : null;
+        this._output = Object.hasOwn(OUTPUTS, status.output) ? status.output : null;
+        this._direct = status.direct;
         this._icon.icon_name = this._output ? OUTPUTS[this._output].icon : FALLBACK_ICON;
+        this._directItem.setToggleState(this._direct === true);
+        this._directItem.setSensitive(this._direct !== null);
+
+        if (!status.connected)
+            this.menu.close();
+        this._setVisible(status.connected);
     }
 
     destroy() {

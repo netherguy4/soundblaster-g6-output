@@ -5,20 +5,24 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as Plasma5Support
+import "../code/status.mjs" as Status
 
 PlasmoidItem {
     id: root
     readonly property bool russian: Qt.locale().name.startsWith("ru")
 
     property string output: ""
-    property string directMode: ""
+    property var direct: null
+    property bool present: false
+    property string problem: ""
     property string error: ""
     property bool busy: false
+    property bool discardRead: false
     readonly property bool connected: output === "headphones" || output === "speakers"
-    readonly property string executable: "g6-output"
-    readonly property string statusCommand: executable + " status"
+    readonly property string executable: "PATH=\"$HOME/.local/bin:$PATH\" g6-output"
+    readonly property string statusCommand: executable + " status --json"
     toolTipMainText: qsTr("Sound BlasterX G6")
-    toolTipSubText: root.error || root.outputLabel()
+    toolTipSubText: root.error || root.problem || root.outputLabel()
 
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
@@ -34,9 +38,9 @@ PlasmoidItem {
             onTriggered: root.run("speakers")
         },
         PlasmaCore.Action {
-            text: root.russian ? "Переключить Direct Mode" : qsTr("Toggle Direct Mode")
-            enabled: root.connected && !root.busy
-            onTriggered: root.run("direct toggle")
+            text: root.directLabel()
+            enabled: root.connected && !root.busy && root.direct !== null
+            onTriggered: root.run(root.direct ? "direct off" : "direct on")
         }
     ]
 
@@ -44,9 +48,16 @@ PlasmoidItem {
         switch (output) {
         case "headphones": return (root.russian ? "Наушники" : qsTr("Headphones"))
         case "speakers": return (root.russian ? "Колонки" : qsTr("Speakers"))
-        case "disconnected": return (root.russian ? "G6 отключён" : qsTr("G6 disconnected"))
-        default: return (root.russian ? "Выход недоступен" : qsTr("Output unavailable"))
         }
+        if (!present)
+            return root.russian ? "G6 отключён" : qsTr("G6 disconnected")
+        return root.russian ? "Выход недоступен" : qsTr("Output unavailable")
+    }
+
+    function directLabel() {
+        return root.direct
+            ? (root.russian ? "Выключить Direct Mode" : qsTr("Turn Direct Mode off"))
+            : (root.russian ? "Включить Direct Mode" : qsTr("Turn Direct Mode on"))
     }
 
     function run(operation) {
@@ -57,12 +68,29 @@ PlasmoidItem {
         commands.connectSource(executable + " " + operation)
     }
 
+    function refresh() {
+        status.connectSource(statusCommand)
+    }
+
+    function applyStatus(exitCode, text) {
+        const report = Status.parseStatus(text)
+        present = report.connected
+        output = report.output
+        direct = report.direct
+        if (exitCode === 127)
+            problem = russian ? "Программа g6-output не найдена. Запустите install.sh" : qsTr("g6-output was not found. Run install.sh")
+        else if (report.outdated)
+            problem = russian ? "Версии виджета и g6-output не совпадают. Запустите install.sh" : qsTr("The widget and g6-output versions do not match. Run install.sh")
+        else
+            problem = report.error
+    }
+
     Timer {
         interval: 5000
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: status.connectSource(root.statusCommand)
+        onTriggered: root.refresh()
     }
 
     Plasma5Support.DataSource {
@@ -70,10 +98,12 @@ PlasmoidItem {
         engine: "executable"
         onNewData: (source, result) => {
             disconnectSource(source)
-            if (!root.busy)
-                root.output = result["exit code"] === 0 ? (result.stdout || "").trim() : "unknown"
-            if (!root.connected)
-                root.directMode = ""
+            if (root.discardRead) {
+                root.discardRead = false
+                Qt.callLater(root.refresh)
+            } else if (!root.busy) {
+                root.applyStatus(result["exit code"], result.stdout || "")
+            }
         }
     }
 
@@ -83,19 +113,13 @@ PlasmoidItem {
 
         onNewData: (source, result) => {
             disconnectSource(source)
-            const value = (result.stdout || "").trim()
-            if (result["exit code"] !== 0) {
-                root.error = (root.russian ? "Не удалось выполнить команду G6" : qsTr("G6 did not accept the command"))
-            } else if (value === "headphones" || value === "speakers") {
-                root.output = value
-            } else if (value === "on" || value === "off") {
-                root.directMode = value
-            }
             root.busy = false
+            root.discardRead = status.connectedSources.length > 0
+            if (result["exit code"] !== 0)
+                root.error = (result.stderr || "").trim() || (root.russian ? "Не удалось выполнить команду G6" : qsTr("G6 did not accept the command"))
+            root.refresh()
         }
     }
-
-    onExpandedChanged: if (expanded && connected && !directMode) run("direct")
 
     compactRepresentation: PlasmaComponents.ToolButton {
         Layout.fillHeight: true
@@ -125,13 +149,14 @@ PlasmoidItem {
             onClicked: root.run("speakers")
         }
         PlasmaComponents.Button {
-            text: root.directMode === "on" ? (root.russian ? "Выключить Direct Mode" : qsTr("Turn Direct Mode off")) : (root.russian ? "Включить Direct Mode" : qsTr("Turn Direct Mode on"))
-            enabled: root.connected && !root.busy && root.directMode.length > 0
-            onClicked: root.run(root.directMode === "on" ? "direct off" : "direct on")
+            text: root.directLabel()
+            enabled: root.connected && !root.busy && root.direct !== null
+            onClicked: root.run(root.direct ? "direct off" : "direct on")
         }
         PlasmaComponents.Label {
-            visible: root.error.length > 0
-            text: root.error
+            readonly property string message: root.error || root.problem
+            visible: message.length > 0
+            text: message
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }

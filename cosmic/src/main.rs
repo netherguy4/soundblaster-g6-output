@@ -1,6 +1,7 @@
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::destroy_popup;
 use cosmic::iced::{Alignment, Length, Subscription, window};
 use cosmic::{Element, Task, app, widget};
+use serde_json::Value;
 use std::{path::PathBuf, sync::LazyLock, time::Duration};
 
 static AUTOSIZE: LazyLock<widget::Id> = LazyLock::new(widget::Id::unique);
@@ -46,36 +47,30 @@ impl Output {
     }
 }
 
-fn local_file(path: &str) -> PathBuf {
+const API_VERSION: u64 = 1;
+
+fn cli() -> PathBuf {
     std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(path)
+        .map(|home| PathBuf::from(home).join(".local/bin/g6-output"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| "g6-output".into())
 }
 
 type Report = (Output, Option<bool>);
 
-fn parse_doctor(stdout: &str) -> Result<Report, String> {
-    if stdout.lines().any(|line| {
-        line.trim()
-            .strip_prefix("result:")
-            .is_some_and(|value| value.trim() == "not found")
-    }) {
+fn parse_status(stdout: &str) -> Result<Report, String> {
+    let status = serde_json::from_str::<Value>(stdout)
+        .ok()
+        .filter(|status| status["api"] == API_VERSION)
+        .ok_or("Версии апплета и g6-output не совпадают. Запусти install.sh.")?;
+    if status["connected"] == false {
         return Ok((Output::Disconnected, None));
     }
-    let device = stdout
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("device:").map(str::trim))
-        .ok_or_else(|| "Не удалось прочитать выход G6. Проверь USB и доступ к HID.".to_owned())?;
-    let direct = stdout
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("direct:").map(str::trim))
-        .and_then(|value| match value {
-            "on" => Some(true),
-            "off" => Some(false),
-            _ => None,
-        });
-    Ok((Output::parse(device)?, direct))
+    if let Some(error) = status["error"].as_str() {
+        return Err(error.to_owned());
+    }
+    let output = Output::parse(status["output"].as_str().unwrap_or_default())?;
+    Ok((output, status["direct"].as_bool()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,7 +82,7 @@ enum Operation {
 }
 
 async fn run(operation: Operation) -> Result<Report, String> {
-    let mut command = tokio::process::Command::new(local_file(".local/bin/g6-output"));
+    let mut command = tokio::process::Command::new(cli());
     // A Direct Mode switch re-enumerates the G6 on USB, which takes ~2.5 s.
     let deadline = Duration::from_secs(if matches!(operation, Operation::Direct(_)) {
         20
@@ -97,7 +92,7 @@ async fn run(operation: Operation) -> Result<Report, String> {
     command.kill_on_drop(true);
     match operation {
         Operation::Read => {
-            command.arg("doctor");
+            command.args(["status", "--json"]);
         }
         Operation::Toggle => {
             command.arg("toggle");
@@ -119,15 +114,11 @@ async fn run(operation: Operation) -> Result<Report, String> {
         })?
         .map_err(|error| format!("Не удалось запустить g6-output: {error}"))?;
     let stdout = String::from_utf8_lossy(&result.stdout);
-    if matches!(operation, Operation::Read) {
-        // `status` can return its cache after a failed HID read; doctor distinguishes a real reply.
-        let parsed = parse_doctor(&stdout);
-        if result.status.success() || matches!(parsed, Ok((Output::Disconnected, _))) {
-            return parsed;
-        }
-    }
     if !result.status.success() {
         return Err(String::from_utf8_lossy(&result.stderr).trim().to_owned());
+    }
+    if matches!(operation, Operation::Read) {
+        return parse_status(&stdout);
     }
     if matches!(operation, Operation::Direct(_)) {
         return Box::pin(run(Operation::Read)).await;
@@ -319,9 +310,6 @@ impl cosmic::Application for App {
         .into()
     }
     fn view_window(&self, _: window::Id) -> Element<'_, Message> {
-        let photo = widget::icon::from_path(local_file(
-            ".local/share/icons/hicolor/256x256/apps/sound-blasterx-g6.png",
-        ));
         let mut content = widget::column(vec![])
             .spacing(12)
             .padding(16)
@@ -330,7 +318,7 @@ impl cosmic::Application for App {
                 widget::row(vec![])
                     .spacing(12)
                     .align_y(Alignment::Center)
-                    .push(widget::icon(photo).size(64))
+                    .push(widget::icon::from_name(Self::APP_ID).size(64))
                     .push(
                         widget::column(vec![])
                             .spacing(4)
@@ -400,27 +388,31 @@ mod tests {
     use super::*;
     use cosmic::Application;
     #[test]
-    fn trusts_device_reply_instead_of_cached_output() {
+    fn reads_the_cli_report() {
+        let status =
+            |fields: &str| parse_status(&format!(r#"{{"api":1,"version":"0.4.0",{fields}}}"#));
         assert_eq!(
-            parse_doctor("  device:    speakers\n  cached:    headphones\n"),
-            Ok((Output::Speakers, None))
-        );
-        assert_eq!(
-            parse_doctor("  device:    headphones\n  direct:    on\n"),
+            status(r#""connected":true,"output":"headphones","direct":true,"error":null"#),
             Ok((Output::Headphones, Some(true)))
         );
         assert_eq!(
-            parse_doctor("  device:    headphones\n  direct:    query failed (x)\n"),
-            Ok((Output::Headphones, None))
-        );
-        assert!(
-            parse_doctor("  device:    query failed (timeout)\n  cached:    headphones\n").is_err()
+            status(r#""connected":true,"output":"speakers","direct":null,"error":null"#),
+            Ok((Output::Speakers, None))
         );
         assert_eq!(
-            parse_doctor("  result:    not found\n"),
+            status(r#""connected":false,"output":null,"direct":null,"error":null"#),
             Ok((Output::Disconnected, None))
         );
-        assert!(Output::parse("headphones\nunknown").is_err());
+        assert_eq!(
+            status(r#""connected":true,"output":null,"direct":null,"error":"no reply""#),
+            Err("no reply".to_owned())
+        );
+    }
+    #[test]
+    fn rejects_another_cli_release() {
+        for stdout in ["headphones\n", "", r#"{"api":2,"connected":false}"#] {
+            assert!(parse_status(stdout).is_err(), "{stdout}");
+        }
     }
     #[test]
     fn background_read_stays_quiet_and_queues_user_choice() {
